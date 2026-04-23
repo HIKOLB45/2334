@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>AEGIS STRUCTURAL OS 🇺🇦 | Load Calculator</title>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Inter:wght@400;600;800&display=swap');
+
+        :root {
+            --bg: #0a0f18;
+            --grid: #1a2436;
+            --accent: #00e5ff;
+            --warn: #ffaa00;
+            --crit: #ff0044;
+            --safe: #00ff66;
+            --panel: rgba(10, 15, 24, 0.85);
+        }
+
+        body { margin: 0; overflow: hidden; background-color: var(--bg); background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px); background-size: 20px 20px; font-family: 'Inter', sans-serif; color: #fff; user-select: none; }
+        
+        #canvas-container { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 1; }
+
+        /* UI Panels */
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 10; pointer-events: none; display: flex; justify-content: space-between; padding: 30px; box-sizing: border-box; }
+        
+        .panel { pointer-events: auto; background: var(--panel); backdrop-filter: blur(15px); border: 1px solid rgba(0, 229, 255, 0.2); box-shadow: 0 10px 30px rgba(0,0,0,0.5); border-radius: 8px; display: flex; flex-direction: column; }
+        
+        #left-panel { width: 360px; padding: 25px; overflow-y: auto; }
+        #right-panel { width: 340px; padding: 25px; }
+
+        /* Typography */
+        .logo { font-size: 22px; font-weight: 800; color: #fff; letter-spacing: 2px; margin-bottom: 20px; border-bottom: 2px solid var(--accent); padding-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
+        .logo span { color: var(--accent); font-family: 'Share Tech Mono', monospace; font-size: 14px; }
+        
+        .section-title { font-size: 12px; color: #888; text-transform: uppercase; letter-spacing: 2px; margin: 20px 0 15px 0; font-weight: 600; }
+
+        /* Controls */
+        .ctrl-group { margin-bottom: 20px; }
+        .ctrl-group label { display: flex; justify-content: space-between; font-size: 13px; color: #ccc; margin-bottom: 8px; font-weight: 600; }
+        .ctrl-group span.val { color: var(--accent); font-family: 'Share Tech Mono', monospace; font-size: 15px; }
+        
+        input[type=range] { -webkit-appearance: none; width: 100%; height: 4px; background: #2a3441; outline: none; border-radius: 2px; }
+        input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; background: var(--accent); border-radius: 50%; cursor: pointer; transition: 0.2s; box-shadow: 0 0 10px var(--accent); }
+        input[type=range]:hover::-webkit-slider-thumb { transform: scale(1.2); }
+
+        .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .btn { padding: 12px; background: rgba(255,255,255,0.05); border: 1px solid #333; color: #aaa; font-weight: 600; font-size: 12px; cursor: pointer; border-radius: 4px; transition: 0.3s; text-transform: uppercase; }
+        .btn:hover { background: rgba(255,255,255,0.1); color: #fff; }
+        .btn.active { background: rgba(0, 229, 255, 0.1); border-color: var(--accent); color: var(--accent); box-shadow: inset 0 0 10px rgba(0, 229, 255, 0.2); }
+
+        /* Analysis Results (Right Panel) */
+        .result-box { background: rgba(0,0,0,0.4); border: 1px solid #222; border-radius: 6px; padding: 15px; margin-bottom: 15px; }
+        .res-label { font-size: 11px; color: #888; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 5px; }
+        .res-value { font-family: 'Share Tech Mono', monospace; font-size: 24px; color: #fff; display: flex; justify-content: space-between; align-items: baseline; }
+        .res-unit { font-size: 14px; color: #666; }
+
+        .status-bar { height: 6px; width: 100%; background: #222; border-radius: 3px; margin-top: 10px; overflow: hidden; position: relative; }
+        .status-fill { height: 100%; width: 0%; background: var(--safe); transition: 0.3s width, 0.3s background; }
+
+        .alert-box { padding: 15px; border-radius: 4px; font-weight: 600; font-size: 13px; text-align: center; margin-top: auto; display: none; border: 1px solid; animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0% { opacity: 0.8; } 50% { opacity: 1; } 100% { opacity: 0.8; } }
+
+        .terminal { font-family: 'Share Tech Mono', monospace; font-size: 11px; color: #555; margin-top: 20px; line-height: 1.6; }
+        .term-entry { border-bottom: 1px dashed #222; padding-bottom: 4px; margin-bottom: 4px; }
+        .term-entry span { color: var(--accent); }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container"></div>
+
+    <div id="ui-layer">
+        <div id="left-panel" class="panel">
+            <div class="logo">AEGIS <span>STRUCTURAL OS</span></div>
+            
+            <div class="section-title">ПАРАМЕТРИ БАЛКИ</div>
+            <div class="ctrl-group">
+                <label>Довжина прольоту (L) <span class="val" id="v-L">6.0 м</span></label>
+                <input type="range" id="i-L" min="2" max="12" step="0.5" value="6">
+            </div>
+            
+            <div class="section-title">ВЛАСТИВОСТІ МАТЕРІАЛУ</div>
+            <div class="btn-grid" style="margin-bottom: 20px;">
+                <button class="btn active" id="mat-steel" onclick="ENG.setMaterial('steel')">Сталь (Швелер)</button>
+                <button class="btn" id="mat-wood" onclick="ENG.setMaterial('wood')">Брус (Дерево)</button>
+            </div>
+
+            <div class="section-title">НАВАНТАЖЕННЯ (СНІГ / ДАХ)</div>
+            <div class="ctrl-group">
+                <label>Рівномірне навантаж. (q) <span class="val" id="v-q">10 кН/м</span></label>
+                <input type="range" id="i-q" min="0" max="50" step="1" value="10">
+                <div style="font-size: 10px; color: #666; margin-top: 5px;">* 1 кН/м ≈ 100 кг на кожен метр балки</div>
+            </div>
+
+            <div class="ctrl-group">
+                <label>Точкове навантаж. в центрі (P) <span class="val" id="v-P">0 кН</span></label>
+                <input type="range" id="i-P" min="0" max="100" step="5" value="0">
+            </div>
+
+            <button class="btn" style="width: 100%; margin-top: auto; border-color: var(--accent); color: var(--accent);" onclick="window.print()">ДРУКУВАТИ РОЗРАХУНОК</button>
+        </div>
+
+        <div id="right-panel" class="panel">
+            <div class="section-title">РЕЗУЛЬТАТИ АНАЛІЗУ</div>
+            
+            <div class="result-box">
+                <div class="res-label">Макс. Згинальний Момент (M_max)</div>
+                <div class="res-value"><span id="out-moment">0.0</span> <span class="res-unit">кН·м</span></div>
+            </div>
+
+            <div class="result-box">
+                <div class="res-label">Фізичний Прогин по центру (Δ)</div>
+                <div class="res-value"><span id="out-deflection">0.0</span> <span class="res-unit">мм</span></div>
+            </div>
+
+            <div class="result-box">
+                <div class="res-label">Коефіцієнт Використання Міцності</div>
+                <div class="res-value"><span id="out-stress">0</span> <span class="res-unit">%</span></div>
+                <div class="status-bar"><div class="status-fill" id="bar-stress"></div></div>
+            </div>
+
+            <div id="alert-box" class="alert-box">СТАТУС: БЕЗПЕЧНО</div>
+
+            <div class="terminal">
+                <div class="term-entry">AEGIS ENG ENGINE v2.4 ONLINE</div>
+                <div class="term-entry">Розрахунок за формулою: <br><span>M = (q*L²)/8 + (P*L)/4</span></div>
+                <div class="term-entry">Модуль пружності (E): <span id="term-E">200 GPa</span></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const ENG = (function() {
+            // ФІЗИЧНІ ПАРАМЕТРИ
+            let L = 6.0;   // Довжина (м)
+            let q = 10.0;  // Розподілене навантаження (кН/м)
+            let P = 0.0;   // Точкове навантаження (кН)
+            let mat = 'steel'; 
+            
+            // Бази даних матеріалів (Спрощено для візуалізації)
+            const MAT_PROPS = {
+                steel: { E: 200e9, I: 50e-6, W: 500e-6, yieldStress: 250e6, name: "Сталь" }, // E: Па, I: м4, W: м3
+                wood:  { E: 10e9,  I: 400e-6, W: 3000e-6, yieldStress: 24e6, name: "Дерево" }
+            };
+
+            // THREE.JS ІНІЦІАЛІЗАЦІЯ
+            const scene = new THREE.Scene();
+            const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 5, 15);
+
+            const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            const controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+
+            // СВІТЛО
+            const ambient = new THREE.AmbientLight(0xffffff, 0.6); scene.add(ambient);
+            const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            dirLight.position.set(5, 10, 5); scene.add(dirLight);
+
+            // ГЕОМЕТРІЯ (Опори та Балка)
+            const simGroup = new THREE.Group(); scene.add(simGroup);
+            const supportGeo = new THREE.ConeGeometry(0.3, 0.6, 4);
+            const supportMat = new THREE.MeshBasicMaterial({ color: 0x555555, wireframe: true });
+            
+            let supportL = new THREE.Mesh(supportGeo, supportMat);
+            let supportR = new THREE.Mesh(supportGeo, supportMat);
+            simGroup.add(supportL, supportR);
+
+            // Балка (Багато сегментів для плавного згину)
+            const segments = 64;
+            const beamGeo = new THREE.BoxGeometry(1, 0.4, 0.4, segments, 1, 1);
+            
+            // Зберігаємо початкові координати вершин для розрахунку згину
+            const baseVertices = [];
+            const posAttr = beamGeo.attributes.position;
+            for(let i=0; i<posAttr.count; i++) {
+                baseVertices.push(new THREE.Vector3(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i)));
+            }
+
+            const beamMat = new THREE.MeshStandardMaterial({ color: 0x00ff66, roughness: 0.3 });
+            const beam = new THREE.Mesh(beamGeo, beamMat);
+            simGroup.add(beam);
+
+            // Вектори навантаження (Стрілки)
+            const arrowsGroup = new THREE.Group();
+            simGroup.add(arrowsGroup);
+
+            // ГОЛОВНА МАТЕМАТИКА ТА ОНОВЛЕННЯ
+            function calculateAndRender() {
+                const props = MAT_PROPS[mat];
+                
+                // 1. Опір матеріалів (Розрахунки)
+                const M_q = (q * 1000 * Math.pow(L, 2)) / 8; // від розподіленого
+                const M_P = (P * 1000 * L) / 4; // від точкового
+                const M_max = M_q + M_P; // Максимальний момент (Н*м)
+
+                // Прогин у центрі (метрів)
+                const defl_q = (5 * (q * 1000) * Math.pow(L, 4)) / (384 * props.E * props.I);
+                const defl_P = ((P * 1000) * Math.pow(L, 3)) / (48 * props.E * props.I);
+                const deflection_m = defl_q + defl_P;
+                const deflection_mm = deflection_m * 1000;
+
+                // Напруження (Па)
+                const max_stress = M_max / props.W;
+                
+                // Відсоток використання міцності
+                let stressRatio = max_stress / props.yieldStress;
+                let usagePercent = (stressRatio * 100).toFixed(1);
+                
+                // 2. Оновлення Інтерфейсу
+                document.getElementById('out-moment').innerText = (M_max / 1000).toFixed(2);
+                document.getElementById('out-deflection').innerText = deflection_mm.toFixed(2);
+                document.getElementById('out-stress').innerText = usagePercent;
+                
+                const bar = document.getElementById('bar-stress');
+                const alertBox = document.getElementById('alert-box');
+                bar.style.width = Math.min(usagePercent, 100) + '%';
+
+                // Кольорове кодування напруження
+                let beamColor = new THREE.Color();
+                if (stressRatio < 0.6) {
+                    beamColor.setHex(0x00ff66); // Safe (Green)
+                    bar.style.background = 'var(--safe)';
+                    alertBox.style.display = 'none';
+                } else if (stressRatio < 1.0) {
+                    beamColor.setHex(0xffaa00); // Warning (Yellow)
+                    bar.style.background = 'var(--warn)';
+                    alertBox.style.display = 'block';
+                    alertBox.style.borderColor = 'var(--warn)';
+                    alertBox.style.color = 'var(--warn)';
+                    alertBox.style.background = 'rgba(255, 170, 0, 0.1)';
+                    alertBox.innerText = 'УВАГА: МЕЖА ПРУЖНОСТІ';
+                } else {
+                    beamColor.setHex(0xff0044); // Critical (Red)
+                    bar.style.background = 'var(--crit)';
+                    alertBox.style.display = 'block';
+                    alertBox.style.borderColor = 'var(--crit)';
+                    alertBox.style.color = 'var(--crit)';
+                    alertBox.style.background = 'rgba(255, 0, 68, 0.2)';
+                    alertBox.innerText = 'КРИТИЧНО: РУЙНУВАННЯ КОНСТРУКЦІЇ!';
+                }
+                beamMat.color = beamColor;
+
+                // 3. Візуалізація 3D (Прогин балки)
+                supportL.position.set(-L/2, -0.3, 0);
+                supportR.position.set(L/2, -0.3, 0);
+                
+                // Масштабуємо фізичну довжину
+                beam.scale.x = L; 
+                
+                // Візуальний множник прогину (щоб було видно оком)
+                const visualMultiplier = 15; 
+                const visDefl = deflection_m * visualMultiplier;
+
+                const positions = beamGeo.attributes.position;
+                for(let i=0; i<positions.count; i++) {
+                    const baseV = baseVertices[i];
+                    // Нормалізований X від -0.5 до 0.5
+                    const normX = baseV.x; 
+                    
+                    // Формула параболи для візуального прогину: y = -D * cos(pi * x)
+                    const drop = visDefl * Math.cos(normX * Math.PI);
+                    
+                    positions.setY(i, baseV.y - drop);
+                }
+                positions.needsUpdate = true;
+                beamGeo.computeVertexNormals();
+
+                // 4. Оновлення Стрілок навантаження
+                while(arrowsGroup.children.length > 0) arrowsGroup.remove(arrowsGroup.children[0]);
+                
+                const dir = new THREE.Vector3(0, -1, 0);
+                // Розподілене навантаження (дрібні стрілки)
+                if (q > 0) {
+                    const arrCount = Math.floor(L);
+                    for(let i=0; i<=arrCount; i++) {
+                        const xPos = -L/2 + (L/arrCount)*i;
+                        const len = 0.5 + (q/50)*1.0;
+                        const arr = new THREE.ArrowHelper(dir, new THREE.Vector3(xPos, 1+len, 0), len, 0x00e5ff, 0.2, 0.2);
+                        arrowsGroup.add(arr);
+                    }
+                }
+                // Точкове навантаження (Велика червона стрілка)
+                if (P > 0) {
+                    const lenP = 1.0 + (P/100)*2.0;
+                    const arrP = new THREE.ArrowHelper(dir, new THREE.Vector3(0, 1+lenP, 0), lenP, 0xff0044, 0.4, 0.4);
+                    arrowsGroup.add(arrP);
+                }
+            }
+
+            // ПРИВ'ЯЗКА ПОДІЙ ІНТЕРФЕЙСУ
+            ['L','q','P'].forEach(id => {
+                document.getElementById(`i-${id}`).addEventListener('input', e => {
+                    const val = parseFloat(e.target.value);
+                    if(id==='L') L = val; if(id==='q') q = val; if(id==='P') P = val;
+                    document.getElementById(`v-${id}`).innerText = val + (id==='L'?' м':(id==='q'?' кН/м':' кН'));
+                    calculateAndRender();
+                });
+            });
+
+            // РЕНДЕР ЦИКЛ
+            function animate() {
+                requestAnimationFrame(animate);
+                controls.update();
+                renderer.render(scene, camera);
+            }
+            
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            calculateAndRender();
+            animate();
+
+            // API
+            return {
+                setMaterial: (m) => {
+                    mat = m;
+                    document.getElementById('mat-steel').classList.toggle('active', m==='steel');
+                    document.getElementById('mat-wood').classList.toggle('active', m==='wood');
+                    document.getElementById('term-E').innerText = (MAT_PROPS[m].E / 1e9).toFixed(0) + " GPa (" + MAT_PROPS[m].name + ")";
+                    calculateAndRender();
+                }
+            }
+        })();
+    </script>
+</body>
+</html>
